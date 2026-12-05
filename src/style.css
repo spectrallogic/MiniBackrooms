@@ -1,0 +1,55 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #100e0a;
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+canvas {
+  touch-action: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+  background: #100e0a;
+}
+
+#name {
+  position: fixed;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 2px solid #f0d78a;
+  margin: 0;
+  padding: 0 8px;
+  background: #241c10;
+  color: #f3e6b0;
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-align: center;
+  outline: none;
+}
+
+#name[hidden] {
+  display: none;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
