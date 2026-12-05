@@ -1,5 +1,6 @@
+import { lineOfSight } from './iso';
 import type { Sim } from './sim';
-import { TILE, chunkOfTile, isVillageTile, ringOf } from './world';
+import { TILE, chunkOfTile, isVillageTile, ringOf, solidAt } from './world';
 
 /** Procedural hum and noises. Nothing here is a recording. */
 export class Sound {
@@ -10,8 +11,9 @@ export class Sound {
   private weird: GainNode | null = null;
   private started = false;
   private stepAt = 0;
-  private growlAt = 0;
   private howlFor = '';
+  private verb: ConvolverNode | null = null;
+  private monsterAt = new Map<string, number>();
 
   get on(): boolean {
     return this.started;
@@ -74,6 +76,23 @@ export class Sound {
     this.bed.gain.value = 0.03;
     noise.connect(filter).connect(this.bed).connect(this.music);
 
+    const verb = ctx.createConvolver();
+    const seconds = 1.5;
+    const impulse = ctx.createBuffer(2, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / data.length;
+        const echo = Math.pow(1 - t, 2.2);
+        data[i] = (Math.random() * 2 - 1) * echo * (i % 7 === ch ? 0.9 : 0.35);
+      }
+    }
+    verb.buffer = impulse;
+    const verbGain = ctx.createGain();
+    verbGain.gain.value = 0.85;
+    verb.connect(verbGain).connect(this.sfx);
+    this.verb = verb;
+
     hum.start();
     fifth.start();
     weird.start();
@@ -100,19 +119,57 @@ export class Sound {
     }
     let howling = '';
     for (const monster of sim.monsters) {
-      const dist = Math.hypot(monster.x - sim.x, monster.y - sim.y);
-      if (dist > 180) continue;
+      const dx = monster.x - sim.x;
+      const dy = monster.y - sim.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 320 || dist < 1) continue;
       if (monster.mode === 'windup') howling = monster.uid;
-      if (monster.kind === 1 && now - this.growlAt > 0.7) {
-        this.growlAt = now;
-        this.noise(0.08, 0.05);
-      }
+      const gap = 1.35 + (monster.kind % 5) * 0.18;
+      const last = this.monsterAt.get(monster.uid) ?? 0;
+      if (now - last < gap) continue;
+      this.monsterAt.set(monster.uid, now);
+      const near = 1 / (1 + dist / 90);
+      const pan = Math.max(-1, Math.min(1, (dx - dy) / 140));
+      const muffled = !lineOfSight(sim.x, sim.y, monster.x, monster.y, (tx, ty) => solidAt(tx, ty, sim.clock));
+      this.hallVoice(monster.kind, near, pan, muffled, monster.mode === 'chase');
     }
     if (howling && howling !== this.howlFor) {
       this.howlFor = howling;
-      this.slide(180, 520, 0.7, 0.04);
+      this.slide(180, 420, 0.55, 0.05);
     }
     if (!howling) this.howlFor = '';
+  }
+
+  /** A short call through the hall reverb. Louder and brighter when it is close. */
+  private hallVoice(kind: number, near: number, pan: number, muffled: boolean, urgent: boolean) {
+    const ctx = this.ctx;
+    const bus = this.sfx;
+    const verb = this.verb;
+    if (!ctx || !bus || !verb) return;
+    const osc = ctx.createOscillator();
+    const types: OscillatorType[] = ['sine', 'triangle', 'sawtooth', 'square'];
+    osc.type = types[kind % 4] ?? 'sine';
+    const base = 90 + (kind * 17) % 180;
+    osc.frequency.setValueAtTime(base, ctx.currentTime);
+    osc.frequency.linearRampToValueAtTime(urgent ? base * 1.4 : base * 0.8, ctx.currentTime + 0.28);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = muffled ? 420 : 1400 + near * 1800;
+    const g = ctx.createGain();
+    const loud = Math.min(0.12, 0.015 + near * near * 0.1);
+    g.gain.setValueAtTime(loud, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.9;
+    const dry = ctx.createGain();
+    dry.gain.value = 0.35 + near * 0.4;
+    osc.connect(filter).connect(g).connect(panner);
+    panner.connect(dry).connect(bus);
+    panner.connect(wet).connect(verb);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.5);
   }
 
   play(name: string) {

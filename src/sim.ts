@@ -1,4 +1,5 @@
 import { powerDim, sightTiles } from './fx';
+import { findPath, lineOfSight, screenToWorldDir, SPRINT_SPEED, WALK_SPEED } from './iso';
 import {
   HOTBAR,
   ITEMS,
@@ -6,10 +7,14 @@ import {
   buyItem,
   countItem,
   craft,
+  emptyGear,
+  equipSlot,
   halfMaterials,
+  mitigate,
   removeItem,
   sellItem,
   swapSlots,
+  type Gear,
   type Inventory,
   type ItemId,
 } from './items';
@@ -73,7 +78,13 @@ interface Guard {
   name: string;
   x: number;
   y: number;
+  homeX: number;
+  homeY: number;
   cd: number;
+  state: 'post' | 'patrol' | 'engage' | 'return';
+  leg: number;
+  tx: number;
+  ty: number;
 }
 
 export interface Shot {
@@ -99,7 +110,7 @@ const UNLOCKS: { score: number; id: string; name: string }[] = [
 ];
 
 const HINTS = [
-  'WASD OR THE STICK.',
+  'W IS UP THE SCREEN.',
   'KITCHENS NEVER RUN OUT. PRESS E.',
   'GUARDS HOLD EVERY GATE.',
   'CAROL TRADES TICKETS.',
@@ -128,7 +139,12 @@ export class Sim {
   hunger = 80;
   sanity = 90;
   battery = 70;
+  stamina = 100;
   lightOn = false;
+  gear: Gear = emptyGear();
+  muzzle = 0;
+  attackPose = 0;
+  noise = 0;
   glow = 0;
   score = 0;
   bestDist = 0;
@@ -195,7 +211,9 @@ export function createSim(save: SaveV1): Sim {
   sim.hunger = save.hunger;
   sim.sanity = save.sanity;
   sim.battery = save.battery;
+  sim.stamina = save.stamina;
   sim.lightOn = save.lightOn;
+  sim.gear = { ...save.gear };
   sim.score = save.score;
   sim.bestDist = save.bestDist;
   sim.timeAlive = save.timeAlive;
@@ -219,12 +237,11 @@ export function createSim(save: SaveV1): Sim {
   const safe = nearestFloor(tx, ty, 0);
   sim.x = safe.tx * TILE + TILE / 2;
   sim.y = safe.ty * TILE + TILE / 2;
-  sim.guards = guardSpots().map((g) => ({
-    name: g.name,
-    x: g.wx * TILE + TILE / 2,
-    y: g.wy * TILE + TILE / 2,
-    cd: 0,
-  }));
+  sim.guards = guardSpots().map((g) => {
+    const x = g.wx * TILE + TILE / 2;
+    const y = g.wy * TILE + TILE / 2;
+    return { name: g.name, x, y, homeX: x, homeY: y, cd: 0, state: 'post' as const, leg: 0, tx: x, ty: y };
+  });
   sim.mood = moodName(chunkOfTile(safe.tx), chunkOfTile(safe.ty));
   if (sim.hp <= 0) sim.dead = true;
   return sim;
@@ -242,7 +259,7 @@ function markVillage(sim: Sim) {
 
 export function simToSave(sim: Sim): SaveV1 {
   return {
-    v: 1,
+    v: 2,
     slot: sim.slot,
     seed: 0x4d424b31,
     name: sim.name,
@@ -253,7 +270,9 @@ export function simToSave(sim: Sim): SaveV1 {
     hunger: sim.hunger,
     sanity: sim.sanity,
     battery: sim.battery,
+    stamina: sim.stamina,
     lightOn: sim.lightOn,
+    gear: { ...sim.gear },
     score: Math.floor(sim.score),
     bestDist: sim.bestDist,
     timeAlive: sim.timeAlive,
@@ -342,6 +361,7 @@ export function stepSim(sim: Sim, input: SimInput, dt: number) {
 
   if (sim.dead) {
     if (sim.authority) runMonsters(sim, dt);
+    guards(sim, dt);
     return;
   }
 
@@ -363,6 +383,7 @@ export function stepSim(sim: Sim, input: SimInput, dt: number) {
     if (sim.hp <= 0) die(sim);
   }
   if (sim.authority) runMonsters(sim, dt);
+  guards(sim, dt);
 }
 
 function movePlayer(sim: Sim, input: SimInput, dt: number) {
@@ -373,10 +394,14 @@ function movePlayer(sim: Sim, input: SimInput, dt: number) {
     ax /= len;
     ay /= len;
   }
-  const max = input.run ? 108 : 80;
+  const sprinting = input.run && sim.stamina > 4;
+  if (sprinting) sim.stamina = Math.max(0, sim.stamina - dt * 20);
+  else sim.stamina = Math.min(100, sim.stamina + dt * 16);
+  const max = sprinting ? SPRINT_SPEED : WALK_SPEED;
+  const world = screenToWorldDir(ax, ay);
   const rate = len > 0.05 ? 980 : 1500;
-  sim.vx = approach(sim.vx, ax * max, rate * dt);
-  sim.vy = approach(sim.vy, ay * max, rate * dt);
+  sim.vx = approach(sim.vx, len > 0.05 ? world.x * max : 0, rate * dt);
+  sim.vy = approach(sim.vy, len > 0.05 ? world.y * max : 0, rate * dt);
   if (sim.sanity < 18) {
     sim.vx += Math.sin(sim.time * 1.2) * (18 - sim.sanity) * 0.05;
     sim.vy += Math.cos(sim.time * 0.9) * (18 - sim.sanity) * 0.05;
@@ -413,7 +438,12 @@ function approach(v: number, target: number, maxDelta: number): number {
 }
 
 function metabolize(sim: Sim, dt: number) {
-  const running = Math.hypot(sim.vx, sim.vy) > 90;
+  const running = Math.hypot(sim.vx, sim.vy) > WALK_SPEED + 8;
+  sim.noise = Math.max(0, sim.noise - dt);
+  if (running) sim.noise = Math.max(sim.noise, 0.85);
+  else if (Math.hypot(sim.vx, sim.vy) > 12) sim.noise = Math.max(sim.noise, 0.3);
+  sim.muzzle = Math.max(0, sim.muzzle - dt);
+  sim.attackPose = Math.max(0, sim.attackPose - dt);
   const village = inVillage(sim);
   sim.hunger = clamp(sim.hunger - dt * (running ? 0.42 : 0.2), 0, 100);
   if (sim.hunger <= 0) sim.hp -= dt * 1.6;
@@ -634,11 +664,24 @@ function nearTile(sim: Sim, tile: number, extra: number): boolean {
 
 function swing(sim: Sim) {
   if (sim.attackCd > 0) return;
-  sim.attackCd = 0.4;
-  const spear = countItem(sim.inv, 'spear') > 0;
-  const dmg = spear ? 7 : 2;
-  const reach = spear ? 28 : 16;
-  sim.events.push({ t: 'sfx', s: spear ? 'swing' : 'fist' });
+  const held = sim.gear.hand ? ITEMS[sim.gear.hand] : null;
+  const gun = Boolean(held?.gun);
+  if (gun && held?.ammo && countItem(sim.inv, held.ammo) <= 0) {
+    sim.toast('NO AMMO.');
+    sim.events.push({ t: 'sfx', s: 'click' });
+    sim.attackCd = 0.35;
+    return;
+  }
+  if (gun && held?.ammo) {
+    removeItem(sim.inv, held.ammo, 1);
+    sim.noise = 1;
+    sim.muzzle = 0.045;
+  }
+  sim.attackCd = gun ? 0.48 : 0.4;
+  sim.attackPose = 0.2;
+  const dmg = held?.damage ?? 2;
+  const reach = held?.reach ?? 16;
+  sim.events.push({ t: 'sfx', s: gun ? 'shot' : held ? 'swing' : 'fist' });
   for (const monster of [...sim.monsters]) {
     if (!inFront(sim, monster.x, monster.y, reach)) continue;
     if (!sim.authority) {
@@ -655,8 +698,8 @@ function swing(sim: Sim) {
 export function damageMonster(sim: Sim, uid: string, dmg: number, x: number, y: number): boolean {
   const monster = sim.monsters.find((m) => m.uid === uid);
   if (!monster || monster.hp <= 0) return false;
-  if (Math.hypot(monster.x - x, monster.y - y) > 40) return false;
-  monster.hp -= Math.max(1, Math.min(8, dmg));
+  if (Math.hypot(monster.x - x, monster.y - y) > 220) return false;
+  monster.hp -= Math.max(1, Math.min(36, dmg));
   if (monster.hp <= 0) killMonster(sim, monster);
   return true;
 }
@@ -766,7 +809,8 @@ function playerDamage(sim: Sim, dt: number) {
     }
     if (sim.hurtCd > 0) continue;
     if (dist < def.radius + 6) {
-      const dmg = Math.max(1, Math.round(def.damage * (1 + monster.ring * 0.08)));
+      const raw = Math.max(1, Math.round(def.damage * (1 + monster.ring * 0.08)));
+      const dmg = mitigate(raw, sim.gear);
       sim.hp -= dmg;
       sim.hurtCd = 0.65;
       sim.sanity = Math.max(0, sim.sanity - 4);
@@ -852,6 +896,8 @@ function runMonsters(sim: Sim, dt: number) {
     history: sim.history,
     fires,
     rng: Math.random,
+    noise: Math.max(sim.noise, Math.hypot(sim.vx, sim.vy) > WALK_SPEED + 8 ? 1 : 0.25),
+    solid: (tx: number, ty: number) => solidAt(tx, ty, sim.clock) || isVillageTile(tx, ty),
     move: (x: number, y: number, dx: number, dy: number) => {
       const moved = moveBody(x - 5, y - 5, 10, 10, dx, dy, sim.clock, true);
       return { x: moved.x + 5, y: moved.y + 5 };
@@ -866,10 +912,9 @@ function runMonsters(sim: Sim, dt: number) {
     stepMonster(monster, scaled);
   }
   separate(sim, dt);
-  guards(sim, dt);
   sim.spawnTimer -= dt;
   if (sim.spawnTimer <= 0) {
-    sim.spawnTimer = sim.monsters.length < 2 && !inVillage(sim) ? 0.7 : 1.25;
+    sim.spawnTimer = ringHere(sim) <= 3 ? 9 : 6.5;
     trySpawn(sim);
   }
   const keep: Monster[] = [];
@@ -908,33 +953,84 @@ function separate(sim: Sim, dt: number) {
 }
 
 function guards(sim: Sim, dt: number) {
+  const blocked = (tx: number, ty: number) => solidAt(tx, ty, sim.clock);
   for (const guard of sim.guards) {
     guard.cd -= dt;
+    guard.leg += dt;
     let best: Monster | null = null;
     let bestD = 1e9;
     for (const monster of sim.monsters) {
-      const tx = Math.floor(monster.x / TILE);
-      const ty = Math.floor(monster.y / TILE);
-      const inside = isVillageTile(tx, ty);
-      const range = inside ? 520 : 8 * TILE;
       const dist = Math.hypot(monster.x - guard.x, monster.y - guard.y);
-      if (dist < range && dist < bestD) {
+      const see = dist < 9 * TILE && lineOfSight(guard.x, guard.y, monster.x, monster.y, blocked);
+      const inside = isVillageTile(Math.floor(monster.x / TILE), Math.floor(monster.y / TILE));
+      if ((see || inside) && dist < bestD) {
         best = monster;
         bestD = dist;
       }
     }
-    if (!best || guard.cd > 0) continue;
-    guard.cd = 0.55;
-    best.hp -= 16;
-    sim.shots.push({ x: guard.x, y: guard.y - 4, tx: best.x, ty: best.y, age: 0 });
-    sim.events.push({ t: 'sfx', s: 'shot' });
-    if (best.hp <= 0) killMonster(sim, best);
+    if (best) {
+      guard.state = 'engage';
+      guard.tx = best.x;
+      guard.ty = best.y;
+      if (guard.cd <= 0 && bestD < 8 * TILE) {
+        guard.cd = 0.7;
+        if (sim.authority) {
+          best.hp -= 16;
+          if (best.hp <= 0) killMonster(sim, best);
+        }
+        sim.shots.push({ x: guard.x, y: guard.y - 6, tx: best.x, ty: best.y, age: 0 });
+        sim.events.push({ t: 'sfx', s: 'shot' });
+      }
+    } else if (Math.hypot(guard.x - guard.homeX, guard.y - guard.homeY) > 10) {
+      guard.state = 'return';
+      guard.tx = guard.homeX;
+      guard.ty = guard.homeY;
+    } else if (guard.leg > 3.2) {
+      guard.leg = 0;
+      guard.state = 'patrol';
+      const ang = (guard.homeX + guard.homeY + sim.time) * 0.7;
+      guard.tx = guard.homeX + Math.cos(ang) * 18;
+      guard.ty = guard.homeY + Math.sin(ang) * 10;
+    } else guard.state = 'post';
+    if (guard.state === 'post') continue;
+    const gx = Math.floor(guard.x / TILE);
+    const gy = Math.floor(guard.y / TILE);
+    const path = findPath(gx, gy, Math.floor(guard.tx / TILE), Math.floor(guard.ty / TILE), (x, y) => !blocked(x, y));
+    const step = path[0];
+    const destX = step ? step.x * TILE + TILE / 2 : guard.tx;
+    const destY = step ? step.y * TILE + TILE / 2 : guard.ty;
+    const dx = destX - guard.x;
+    const dy = destY - guard.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const spd = (guard.state === 'engage' ? 70 : 36) * dt;
+    const moved = moveBody(guard.x - 4, guard.y - 4, 8, 8, (dx / len) * spd, (dy / len) * spd, sim.clock, false);
+    guard.x = moved.x + 4;
+    guard.y = moved.y + 4;
   }
 }
 
+export function equipSelected(sim: Sim): boolean {
+  const stack = sim.inv[sim.hot];
+  if (!stack) return false;
+  const slot = equipSlot(stack.id);
+  if (!slot) {
+    sim.toast('THAT DOES NOT EQUIP.');
+    return false;
+  }
+  const prev = sim.gear[slot];
+  removeItem(sim.inv, stack.id, 1);
+  sim.gear[slot] = stack.id;
+  if (prev) addItem(sim.inv, prev, 1);
+  sim.toast(`EQUIPPED ${ITEMS[stack.id].name}.`);
+  sim.events.push({ t: 'sfx', s: 'click' });
+  return true;
+}
+
 function trySpawn(sim: Sim) {
-  if (inVillage(sim) || sim.monsters.length >= 24) return;
   const ring = ringHere(sim);
+  const cap = ring <= 2 ? 1 : ring <= 6 ? 3 : 7;
+  if (inVillage(sim) || sim.monsters.length >= cap) return;
+  if (ring <= 2 && Math.random() > 0.28) return;
   if (ring <= 0) return;
   let def = pickMonster(ring, Math.random());
   const doppel = MONSTERS.find((m) => m.behavior === 'mirror');

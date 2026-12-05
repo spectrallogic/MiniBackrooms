@@ -1,6 +1,20 @@
 export type ItemId =
   | 'flashlight'
   | 'spear'
+  | 'knife'
+  | 'pipe'
+  | 'pistol'
+  | 'shotgun'
+  | 'rifle'
+  | 'pistol_ammo'
+  | 'shell'
+  | 'rifle_ammo'
+  | 'cap'
+  | 'vest'
+  | 'pads'
+  | 'helm'
+  | 'jacket'
+  | 'plates'
   | 'ration'
   | 'almond'
   | 'moldy'
@@ -18,7 +32,8 @@ export type ItemId =
   | 'glow'
   | 'charm';
 
-export type ItemKind = 'tool' | 'food' | 'mat' | 'place' | 'currency';
+export type ItemKind = 'tool' | 'food' | 'mat' | 'place' | 'currency' | 'weapon' | 'armor' | 'ammo';
+export type EquipSlot = 'head' | 'body' | 'legs' | 'hand';
 
 export interface ItemDef {
   id: ItemId;
@@ -29,11 +44,31 @@ export interface ItemDef {
   hunger?: number;
   sanity?: number;
   heal?: number;
+  slot?: EquipSlot;
+  defense?: number;
+  damage?: number;
+  reach?: number;
+  ammo?: ItemId;
+  gun?: boolean;
 }
 
 export const ITEMS: Record<ItemId, ItemDef> = {
   flashlight: { id: 'flashlight', name: 'FLASHLIGHT', stack: 1, kind: 'tool', blurb: 'A POOL OF LIGHT. EATS BATTERIES.' },
-  spear: { id: 'spear', name: 'SPEAR', stack: 1, kind: 'tool', blurb: 'BETTER THAN FISTS. STILL CLOSE.' },
+  spear: { id: 'spear', name: 'SPEAR', stack: 1, kind: 'weapon', slot: 'hand', blurb: 'A LONG POKE.', damage: 8, reach: 30 },
+  knife: { id: 'knife', name: 'KNIFE', stack: 1, kind: 'weapon', slot: 'hand', blurb: 'SHORT AND QUIET.', damage: 5, reach: 18 },
+  pipe: { id: 'pipe', name: 'PIPE', stack: 1, kind: 'weapon', slot: 'hand', blurb: 'HEAVY METAL.', damage: 9, reach: 26 },
+  pistol: { id: 'pistol', name: 'PISTOL', stack: 1, kind: 'weapon', slot: 'hand', blurb: 'LOUD. NEEDS ROUNDS.', damage: 14, reach: 150, ammo: 'pistol_ammo', gun: true },
+  shotgun: { id: 'shotgun', name: 'SHOTGUN', stack: 1, kind: 'weapon', slot: 'hand', blurb: 'A WIDE BITE. NEEDS SHELLS.', damage: 22, reach: 96, ammo: 'shell', gun: true },
+  rifle: { id: 'rifle', name: 'RIFLE', stack: 1, kind: 'weapon', slot: 'hand', blurb: 'FAR AND LOUD.', damage: 18, reach: 210, ammo: 'rifle_ammo', gun: true },
+  pistol_ammo: { id: 'pistol_ammo', name: 'ROUNDS', stack: 24, kind: 'ammo', blurb: 'FOR THE PISTOL.' },
+  shell: { id: 'shell', name: 'SHELLS', stack: 16, kind: 'ammo', blurb: 'FOR THE SHOTGUN.' },
+  rifle_ammo: { id: 'rifle_ammo', name: 'RIFLE ROUNDS', stack: 20, kind: 'ammo', blurb: 'FOR THE RIFLE.' },
+  cap: { id: 'cap', name: 'CLOTH CAP', stack: 1, kind: 'armor', slot: 'head', blurb: 'A LITTLE OFF THE TOP.', defense: 1 },
+  vest: { id: 'vest', name: 'VEST', stack: 1, kind: 'armor', slot: 'body', blurb: 'STUFFED CLOTH.', defense: 3 },
+  pads: { id: 'pads', name: 'KNEE PADS', stack: 1, kind: 'armor', slot: 'legs', blurb: 'FOR THE LOW BITES.', defense: 2 },
+  helm: { id: 'helm', name: 'HELM', stack: 1, kind: 'armor', slot: 'head', blurb: 'A DENT AND A HOPE.', defense: 4 },
+  jacket: { id: 'jacket', name: 'JACKET', stack: 1, kind: 'armor', slot: 'body', blurb: 'THICK AND STAINED.', defense: 5 },
+  plates: { id: 'plates', name: 'PLATES', stack: 1, kind: 'armor', slot: 'legs', blurb: 'SCRAP METAL SHIN.', defense: 4 },
   ration: { id: 'ration', name: 'RATION', stack: 10, kind: 'food', blurb: 'DRY AND HONEST.', hunger: 28 },
   almond: { id: 'almond', name: 'ALMOND WATER', stack: 10, kind: 'food', blurb: 'SWEET. STEADIES THE MIND.', hunger: 12, sanity: 22 },
   moldy: { id: 'moldy', name: 'MOLDY BAR', stack: 10, kind: 'food', blurb: 'FOOD. TECHNICALLY.', hunger: 18, sanity: -10 },
@@ -201,8 +236,10 @@ export const SHOP: Offer[] = [
   { id: 'tape', buy: 2, sell: 1, sellQty: 1 },
   { id: 'metal', buy: 2, sell: 1, sellQty: 1 },
   { id: 'spear', buy: 6 },
+  { id: 'knife', buy: 4 },
   { id: 'flashlight', buy: 8 },
   { id: 'tent', buy: 5 },
+  { id: 'pistol_ammo', buy: 2 },
 ];
 
 export function buyItem(inv: Inventory, id: ItemId): boolean {
@@ -235,7 +272,35 @@ export function starterInv(): Inventory {
   return inv;
 }
 
-const HALF_DROP: ItemId[] = ['cloth', 'wood', 'tape', 'metal', 'carpet', 'ticket', 'battery'];
+const HALF_DROP: ItemId[] = ['cloth', 'wood', 'tape', 'metal', 'carpet', 'ticket', 'battery', 'pistol_ammo', 'shell', 'rifle_ammo'];
+
+export interface Gear {
+  head: ItemId | null;
+  body: ItemId | null;
+  legs: ItemId | null;
+  hand: ItemId | null;
+}
+
+export function emptyGear(): Gear {
+  return { head: null, body: null, legs: null, hand: null };
+}
+
+export function equipSlot(id: ItemId): EquipSlot | null {
+  return ITEMS[id].slot ?? null;
+}
+
+export function defenseOf(gear: Gear): number {
+  let n = 0;
+  for (const id of [gear.head, gear.body, gear.legs]) {
+    if (id) n += ITEMS[id].defense ?? 0;
+  }
+  return n;
+}
+
+export function mitigate(damage: number, gear: Gear): number {
+  const cut = Math.min(0.62, defenseOf(gear) / 28);
+  return Math.max(1, Math.round(damage * (1 - cut)));
+}
 
 export function halfMaterials(inv: Inventory): { id: ItemId; n: number }[] {
   const dropped: { id: ItemId; n: number }[] = [];

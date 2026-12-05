@@ -1,4 +1,4 @@
-import { INV_SIZE, emptyInv, isItemId, starterInv, type Inventory, type ItemId } from './items';
+import { INV_SIZE, emptyGear, emptyInv, equipSlot, isItemId, starterInv, type Gear, type Inventory, type ItemId } from './items';
 import { funnyName, sanitizeName } from './names';
 import { WORLD_SEED } from './rng';
 import { clampLook, type Look } from './types';
@@ -38,7 +38,7 @@ export interface DropSave {
 }
 
 export interface SaveV1 {
-  v: 1;
+  v: 1 | 2;
   slot: 0 | 1 | 2;
   seed: number;
   name: string;
@@ -49,7 +49,9 @@ export interface SaveV1 {
   hunger: number;
   sanity: number;
   battery: number;
+  stamina: number;
   lightOn: boolean;
+  gear: Gear;
   score: number;
   bestDist: number;
   timeAlive: number;
@@ -180,7 +182,9 @@ export function newSave(slot: 0 | 1 | 2, name: string, look: Look): SaveV1 {
     hunger: 80,
     sanity: 90,
     battery: 70,
+    stamina: 100,
     lightOn: false,
+    gear: emptyGear(),
     score: 0,
     bestDist: 0,
     timeAlive: 0,
@@ -205,10 +209,10 @@ export function readSlot(kv: Kv, slot: number): SaveV1 | null {
   if (!text) return null;
   try {
     const raw = JSON.parse(text) as Partial<SaveV1>;
-    if (!raw || raw.v !== 1) return null;
+    if (!raw || (raw.v !== 1 && raw.v !== 2)) return null;
     const look = clampLook(raw.look ?? null);
     return {
-      v: 1,
+      v: 2,
       slot: slot as 0 | 1 | 2,
       seed: WORLD_SEED,
       name: sanitizeName(typeof raw.name === 'string' ? raw.name : 'LOST GREG'),
@@ -219,7 +223,9 @@ export function readSlot(kv: Kv, slot: number): SaveV1 | null {
       hunger: clamp(num(raw.hunger, 80), 0, 100),
       sanity: clamp(num(raw.sanity, 90), 0, 100),
       battery: clamp(num(raw.battery, 70), 0, 100),
+      stamina: clamp(num(raw.stamina, 100), 0, 100),
       lightOn: Boolean(raw.lightOn),
+      gear: parseGear(raw.gear),
       score: Math.max(0, num(raw.score, 0)),
       bestDist: Math.max(0, num(raw.bestDist, 0)),
       timeAlive: Math.max(0, num(raw.timeAlive, 0)),
@@ -239,6 +245,17 @@ export function readSlot(kv: Kv, slot: number): SaveV1 | null {
   } catch {
     return null;
   }
+}
+
+function parseGear(raw: unknown): Gear {
+  const gear = emptyGear();
+  if (!raw || typeof raw !== 'object') return gear;
+  const row = raw as Partial<Gear>;
+  for (const slot of ['head', 'body', 'legs', 'hand'] as const) {
+    const id = row[slot];
+    if (typeof id === 'string' && isItemId(id) && equipSlot(id) === slot) gear[slot] = id;
+  }
+  return gear;
 }
 
 function parseBuildings(raw: unknown): BuildingSave[] {

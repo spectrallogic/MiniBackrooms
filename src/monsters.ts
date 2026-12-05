@@ -1,3 +1,4 @@
+import { findPath, lineOfSight, pacedSpeed, WALK_SPEED } from './iso';
 import type { Look } from './types';
 import { TILE } from './world';
 
@@ -70,7 +71,7 @@ export const MONSTERS: MonsterDef[] = [
   { id: 25, name: 'DROWNED SUIT', behavior: 'chase', draw: 'person', color: '#3a4a55', hp: 34, speed: 42, damage: 10, sanity: 3, minRing: 4, weight: 5, aggro: 7, radius: 12, tell: 'WET WOOL. SLOW HANDS.' },
   { id: 26, name: 'MANNEQUIN', behavior: 'statue', draw: 'person', color: '#f2efe6', hp: 26, speed: 90, damage: 12, sanity: 6, minRing: 3, weight: 5, aggro: 8, radius: 12, tell: 'MOVES WHEN YOU ARE NOT FACING IT.' },
   { id: 27, name: 'PARTY HOST', behavior: 'chase', draw: 'party', color: '#ff66aa', hp: 46, speed: 72, damage: 12, sanity: 4, minRing: 8, weight: 2, aggro: 8, radius: 13, tell: 'THE ONE WHO INVITED THE OTHERS.' },
-  { id: 28, name: 'MOTH KING', behavior: 'orbit', draw: 'moth', color: '#e0c070', hp: 58, speed: 76, damage: 8, sanity: 6, minRing: 10, weight: 2, aggro: 9, radius: 14, tell: 'THE LAMPS ANSWER TO IT.' },
+  { id: 28, name: 'MOTH KING', behavior: 'orbit', draw: 'moth', color: '#e0c070', hp: 58, speed: 132, damage: 11, sanity: 6, minRing: 10, weight: 2, aggro: 9, radius: 14, tell: 'THE LAMPS ANSWER TO IT. FASTER THAN YOU.' },
   { id: 29, name: 'GRIN MASS', behavior: 'slowLight', draw: 'eyes', color: '#fff6c0', hp: 74, speed: 50, damage: 14, sanity: 12, minRing: 11, weight: 2, aggro: 9, radius: 16, tell: 'TOO MANY SMILES. LIGHT ONLY SLOWS IT.' },
   { id: 30, name: 'LOST JANITOR', behavior: 'chase', draw: 'person', color: '#4a6a8a', hp: 22, speed: 60, damage: 8, sanity: 0, minRing: 2, weight: 6, aggro: 7, radius: 12, tell: 'DROPS BATTERIES IF YOU WIN.', bonus: 'battery' },
   { id: 31, name: 'WIRE NEST', behavior: 'sessile', draw: 'nest', color: '#c0a050', hp: 30, speed: 0, damage: 9, sanity: 2, minRing: 5, weight: 4, aggro: 2, radius: 16, tell: 'A KNOT OF CABLE IN THE CORNER.' },
@@ -79,7 +80,7 @@ export const MONSTERS: MonsterDef[] = [
   { id: 34, name: 'CEILING DRIP', behavior: 'trap', draw: 'crawl', color: '#8aa0a8', hp: 16, speed: 62, damage: 9, sanity: 2, minRing: 3, weight: 5, aggro: 6, radius: 10, tell: 'FALLS, THEN FOLLOWS.' },
   { id: 35, name: 'FURNITURE CRAB', behavior: 'ambush', draw: 'crab', color: '#8a5a3a', hp: 12, speed: 82, damage: 6, sanity: 1, minRing: 1, weight: 8, aggro: 6, radius: 11, tell: 'THAT CHAIR WAS NOT A CHAIR.' },
   { id: 36, name: 'THE EXIT', behavior: 'lure', draw: 'door', color: '#3a6a3a', hp: 36, speed: 44, damage: 20, sanity: 4, minRing: 8, weight: 3, aggro: 10, radius: 12, tell: 'THE SIGN IS A MOUTH.' },
-  { id: 37, name: 'RED GUEST', behavior: 'chase', draw: 'person', color: '#ff4040', hp: 42, speed: 104, damage: 16, sanity: 5, minRing: 9, weight: 3, aggro: 9, radius: 12, tell: 'HAPPIEST IN THE RED ROOMS. IT STILL WANDERS.' },
+  { id: 37, name: 'RED GUEST', behavior: 'chase', draw: 'person', color: '#ff4040', hp: 42, speed: 148, damage: 16, sanity: 5, minRing: 9, weight: 3, aggro: 9, radius: 12, tell: 'OUT HERE IT IS FASTER THAN A SPRINT.' },
   { id: 38, name: 'GUARD MIMIC', behavior: 'chase', draw: 'guard', color: '#c4b15a', hp: 40, speed: 56, damage: 14, sanity: 3, minRing: 7, weight: 3, aggro: 8, radius: 12, tell: 'A GUARD WHO DOES NOT KNOW YOU.' },
   { id: 39, name: 'THE LEVEL', behavior: 'chase', draw: 'boss', color: '#e8d48a', hp: 150, speed: 38, damage: 20, sanity: 8, minRing: 12, weight: 1, aggro: 10, radius: 18, tell: 'THE BUILDING GREW A BODY.' },
 ];
@@ -125,6 +126,10 @@ export interface Monster {
   netX: number | null;
   netY: number | null;
   snatch: boolean;
+  path: { x: number; y: number }[];
+  pathT: number;
+  seenX: number;
+  seenY: number;
 }
 
 export function spawnMonster(def: MonsterDef, x: number, y: number, ring: number, uid: string, who?: { name: string; look: Look }): Monster {
@@ -148,6 +153,10 @@ export function spawnMonster(def: MonsterDef, x: number, y: number, ring: number
     netX: null,
     netY: null,
     snatch: false,
+    path: [],
+    pathT: 0,
+    seenX: x,
+    seenY: y,
   };
 }
 
@@ -164,6 +173,9 @@ export interface StepCtx {
   history: { x: number; y: number }[];
   fires: { x: number; y: number }[];
   rng: () => number;
+  noise?: number;
+  /** When set, the creature paths through the maze instead of cutting corners. */
+  solid?: (tx: number, ty: number) => boolean;
   move: (x: number, y: number, dx: number, dy: number) => { x: number; y: number };
 }
 
@@ -193,6 +205,139 @@ function wander(m: Monster, speed: number, ctx: StepCtx) {
   steer(m, m.tx, m.ty, speed, ctx);
 }
 
+function pursue(m: Monster, tx: number, ty: number, speed: number, ctx: StepCtx) {
+  if (!ctx.solid) {
+    steer(m, tx, ty, speed, ctx);
+    return;
+  }
+  const gx = Math.floor(tx / TILE);
+  const gy = Math.floor(ty / TILE);
+  const mx = Math.floor(m.x / TILE);
+  const my = Math.floor(m.y / TILE);
+  m.pathT -= ctx.dt;
+  if (m.pathT <= 0) {
+    m.pathT = 0.42;
+    m.path = findPath(mx, my, gx, gy, (x, y) => !ctx.solid!(x, y) || (x === gx && y === gy));
+  }
+  const next = m.path[0];
+  if (!next) {
+    steer(m, tx, ty, speed, ctx);
+    return;
+  }
+  const cx = next.x * TILE + TILE / 2;
+  const cy = next.y * TILE + TILE / 2;
+  steer(m, cx, cy, speed, ctx);
+  if (hypot(m.x - cx, m.y - cy) < 7) m.path.shift();
+}
+
+function senses(m: Monster, ctx: StepCtx, dist: number): { see: boolean; hear: boolean } {
+  const def = monsterById(m.kind);
+  const sight = def.aggro * TILE;
+  const hearReach = ((ctx.noise ?? 0) > 0.55 ? 9 : 3.2) * TILE;
+  if (!ctx.solid) return { see: dist < sight, hear: dist < hearReach };
+  const walls = (tx: number, ty: number) => ctx.solid!(tx, ty);
+  const see = dist < sight && lineOfSight(m.x, m.y, ctx.px, ctx.py, walls);
+  const hear = dist < hearReach && (ctx.noise ?? 0) > 0.2;
+  return { see, hear };
+}
+
+function brain(m: Monster, ctx: StepCtx, speed: number) {
+  const def = monsterById(m.kind);
+  const d = hypot(m.x - ctx.px, m.y - ctx.py);
+  const sense = senses(m, ctx, d);
+  const stalker = def.behavior === 'mirror' || def.behavior === 'ambush' || def.behavior === 'statue';
+  if (sense.see) {
+    m.seenX = ctx.px;
+    m.seenY = ctx.py;
+  }
+  if (def.behavior === 'sessile') return;
+  if (def.behavior === 'fleeLight') {
+    if (ctx.light && (sense.see || d < 5 * TILE)) {
+      m.mode = 'flee';
+      pursue(m, m.x * 2 - ctx.px, m.y * 2 - ctx.py, speed, ctx);
+      return;
+    }
+    if (!ctx.light && sense.see) {
+      m.mode = 'chase';
+      m.timer = 6;
+    }
+  }
+  if (def.behavior === 'nun') {
+    if (ctx.light && sense.see) {
+      m.mode = 'chase';
+      m.timer = 5;
+    } else if (d < 2.5 * TILE) {
+      m.mode = 'flee';
+      pursue(m, m.x * 2 - ctx.px, m.y * 2 - ctx.py, speed, ctx);
+      return;
+    }
+  }
+  if ((def.behavior === 'ambush' || def.behavior === 'trap') && m.mode === 'wait') {
+    if (sense.see && d < 2.6 * TILE) {
+      m.mode = 'chase';
+      m.timer = 5;
+    } else return;
+  }
+  if (def.behavior === 'statue' && !sense.see) {
+    const dirs = [[0, 1], [-1, 0], [1, 0], [0, -1]];
+    const f = dirs[ctx.face] ?? [0, 1];
+    const away = (m.x - ctx.px) * (f[0] ?? 0) + (m.y - ctx.py) * (f[1] ?? 0) < 0;
+    if (!(away && d < def.aggro * TILE)) return;
+  }
+  if (stalker && sense.see && d > 3.2 * TILE && def.behavior !== 'trap') {
+    m.mode = 'stalk';
+    m.timer = 8;
+    pursue(m, m.seenX, m.seenY, speed * 0.72, ctx);
+    return;
+  }
+  if (m.mode === 'chase' || (sense.see && def.behavior !== 'lure')) {
+    if (sense.see) m.timer = m.timer < 1 ? 7 : m.timer;
+    if (m.mode !== 'chase') {
+      m.mode = 'chase';
+      m.timer = 7;
+      m.pathT = 0;
+    }
+    m.timer -= ctx.dt;
+    if (m.timer <= 0 && !sense.see) {
+      m.mode = 'investigate';
+      m.timer = 4;
+      m.tx = m.seenX;
+      m.ty = m.seenY;
+      m.pathT = 0;
+    } else {
+      pursue(m, ctx.px, ctx.py, speed, ctx);
+      return;
+    }
+  }
+  if (sense.hear && (m.mode === 'idle' || m.mode === 'wander')) {
+    m.mode = 'investigate';
+    m.timer = 4;
+    m.tx = ctx.px;
+    m.ty = ctx.py;
+    m.seenX = ctx.px;
+    m.seenY = ctx.py;
+    m.pathT = 0;
+  }
+  if (m.mode === 'investigate') {
+    m.timer -= ctx.dt;
+    pursue(m, m.tx, m.ty, speed * 0.7, ctx);
+    if (m.timer <= 0 || hypot(m.x - m.tx, m.y - m.ty) < 10) m.mode = 'wander';
+    return;
+  }
+  if (def.behavior === 'lure') {
+    if (d < 5 * TILE) pursue(m, m.x * 2 - ctx.px, m.y * 2 - ctx.py, speed, ctx);
+    else if (d > 9 * TILE) pursue(m, ctx.px, ctx.py, speed * 0.4, ctx);
+    return;
+  }
+  if (def.behavior === 'dash' && sense.see && m.mode !== 'dash' && m.mode !== 'windup') {
+    m.mode = 'windup';
+    m.timer = 0.85;
+    return;
+  }
+  m.mode = m.mode === 'idle' ? 'wander' : m.mode;
+  wander(m, speed * 0.42, ctx);
+}
+
 export function stepMonster(m: Monster, ctx: StepCtx) {
   if (m.netX != null && m.netY != null) {
     const k = Math.min(1, ctx.dt * 8);
@@ -203,7 +348,11 @@ export function stepMonster(m: Monster, ctx: StepCtx) {
   const def = monsterById(m.kind);
   const d = hypot(m.x - ctx.px, m.y - ctx.py);
   const aggro = def.aggro * TILE;
-  let speed = def.speed * (1 + m.ring * 0.03);
+  let speed = pacedSpeed(def.speed, m.ring);
+  if (ctx.solid && def.behavior !== 'dash') {
+    brain(m, ctx, speed);
+    return;
+  }
   const chase = () => {
     if (d < aggro) steer(m, ctx.px, ctx.py, speed, ctx);
     else wander(m, speed * 0.45, ctx);
@@ -258,7 +407,8 @@ export function stepMonster(m: Monster, ctx: StepCtx) {
     case 'dash': {
       if (m.mode === 'dash') {
         m.timer -= ctx.dt;
-        const mv = ctx.move(m.x, m.y, m.tx * speed * 2.6 * ctx.dt, m.ty * speed * 2.6 * ctx.dt);
+        const burst = m.ring >= 9 ? speed * 1.35 : Math.min(speed * 1.05, WALK_SPEED - 6);
+        const mv = ctx.move(m.x, m.y, m.tx * burst * ctx.dt, m.ty * burst * ctx.dt);
         m.x = mv.x;
         m.y = mv.y;
         if (m.timer <= 0) m.mode = 'idle';
