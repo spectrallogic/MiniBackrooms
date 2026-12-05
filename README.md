@@ -1,6 +1,6 @@
 # MiniBackrooms
 
-A top-down pixel survival game in an infinite yellow maze. Everyone wakes in the same junk village. The halls outside do not end. Other players can be in there with you. There is no game server.
+An isometric pixel survival game in an infinite yellow maze. Everyone wakes in the same junk village. The halls outside do not end, and they are mostly empty. Other players can be in there with you. There is no game server.
 
 **Play:** https://spectrallogic.github.io/MiniBackrooms/
 
@@ -48,6 +48,8 @@ A fire is a choice. It steadies you and shows the hall. Hounds treat it as an in
 
 You start with a flashlight, two rations, a battery, and one scrap of cloth. The flashlight drinks batteries outside the village. Select a battery and press E to load it. F toggles the light.
 
+Armor, knives, pipes, and guns are in the halls, and they get rarer and better as you go. In the bag, EQUIP puts the selected piece on your head, body, legs, or hand. Guns need the matching ammo, and a shot is loud. Armor takes the edge off a bite. Carol will sell a knife and pistol rounds. She does not stock rifles.
+
 ### Map
 
 The corner map, and the larger map on M, show carpet you have already seen, you, other players, Carol, and the guards. **Monsters are not on the map.** Fog covers halls you have not walked. Explored halls stay dim until you are close enough to see them again.
@@ -64,9 +66,13 @@ The game writes the slot every few seconds. Settings (volume, reduce flashing) a
 
 ## Controls
 
+Movement is **screen-relative**. W and the top of the stick move toward the top of the diamond, not compass-north. That matches the picture, so the stick does not feel rotated.
+
+A sprint is faster than every creature until you are many chunks past the Heap. Stamina limits the sprint. Farther out, a few things are faster than you or hit hard enough that armor and a weapon matter. Near home you can always walk away, and they give up.
+
 | Desktop | Touch | Action |
 | --- | --- | --- |
-| WASD or arrows | Left stick | Walk. Push the stick to the edge, or hold Shift, to run. |
+| WASD or arrows | Left stick | Walk the screen. Push the stick to the edge, or hold Shift, to sprint until stamina runs out. |
 | E | USE | Kitchen, bed, tent, Carol, pickups, or the selected pocket item. |
 | F | LIGHT | Flashlight. |
 | Space | HIT | Fist, or spear if you own one. |
@@ -82,7 +88,7 @@ The stick shows on touch screens, and after the first touch on a desktop. Moveme
 The owner has epilepsy. Reduce flashing is **on by default**.
 
 - With it on, fluorescent fixtures are steady and the camera does not shake.
-- With it off, a fixture only dims and brightens on its own tile, by about ten percent, at 0.65 Hz. That is well under three changes a second, and it is never a full-screen flash.
+- With it off, a fixture only dims and brightens on its own bulb, by about ten percent, at 0.65 Hz. That is well under three changes a second, and it is never a full-screen flash. Gun muzzles and hit sparks stay off while Reduce flashing is on. Walk cycles stay at two frames a second so the sprites do not strobe.
 - The wild brownout is a slow fade over many seconds, twice in a four-minute cycle. The village ignores it.
 - Music and sound effects have their own sliders, from the title screen and from pause.
 
@@ -120,7 +126,7 @@ Forty of them. The ring is how many chunks you are outside the village. Zero is 
 | Drowned suit | 4 | Wet wool. Slow hands. |
 | Mannequin | 3 | Moves when you are not facing it. |
 | Party host | 8 | The one who invited the others. |
-| Moth king | 10 | The lamps answer to it. |
+| Moth king | 10 | The lamps answer to it, and out here it is faster than a sprint. |
 | Grin mass | 11 | Too many smiles. Light only slows it. |
 | Lost janitor | 2 | Drops a battery if you win. |
 | Wire nest | 5 | A knot of cable in the corner. |
@@ -129,13 +135,23 @@ Forty of them. The ring is how many chunks you are outside the village. Zero is 
 | Ceiling drip | 3 | Falls, then follows. |
 | Furniture crab | 1 | That chair was not a chair. |
 | The Exit | 8 | The sign is a mouth. |
-| Red guest | 9 | Happiest in the red rooms. It still wanders. |
+| Red guest | 9 | Out here it is faster than a sprint. |
 | Guard mimic | 7 | A guard who does not know you. |
 | The Level | 12 | The building grew a body. |
 
+## Creatures
+
+Guards patrol a short loop at their gate, look down the hall, and walk back to the post when the threat is gone. They shoot what they can see. Carol stays at her stall and looks around.
+
+Monsters do not cut through walls. They wander, listen for a sprint or a gun, investigate the last place they heard you, and chase only while they can see you. Stalkers hang back. Ambushers wait. A chase ends. Sight is a straight line through open carpet. Near the Heap their top speed is under a walk. From about nine chunks out, a few are faster than a sprint or tough enough that a hit matters.
+
+The halls are sparse on purpose. Most rooms are carpet, one lamp, and nothing else. A scrap, a gun, or a creature is an event. You should feel alone, and then not.
+
 ## Sound
 
-A low fluorescent hum, a little carpet noise, and short synthesized bites are made in the browser with Web Audio. Nothing in the game is a recording of someone else's music. The first tap or key starts the hum, which browsers require.
+A low fluorescent hum and short synthesized bites are made in the browser with Web Audio. Nothing in the game is a recording of someone else's music. The first tap or key starts the hum, which browsers require.
+
+Each creature calls into a procedural reverb. The call is louder when it is close, panned to the side of the screen it is on, and duller when a wall is between you. The calls are slow. They are not a strobe.
 
 ## Multiplayer
 

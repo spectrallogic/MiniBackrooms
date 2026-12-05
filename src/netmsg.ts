@@ -221,11 +221,11 @@ export function parseMsg(raw: unknown): NetMsg | null {
   }
   if (msg.t === 'hit') {
     const uid = idOk(msg.uid);
-    const dmg = finite(msg.dmg, 12);
+    const dmg = finite(msg.dmg, 40);
     const x = finite(msg.x);
     const y = finite(msg.y);
     if (!uid || dmg == null || x == null || y == null) return null;
-    return { t: 'hit', id, n, uid, dmg: Math.max(1, Math.min(8, dmg)), x, y };
+    return { t: 'hit', id, n, uid, dmg: Math.max(1, Math.min(36, dmg)), x, y };
   }
   if (msg.t === 'drop') {
     const dropId = idOk(msg.dropId);

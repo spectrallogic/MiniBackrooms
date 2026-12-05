@@ -444,20 +444,36 @@ function island(tiles: Uint8Array, pocket: Uint8Array, lx: number, ly: number): 
 }
 
 export function lootFor(wx: number, wy: number, ring: number): { item: ItemId; n: number } | null {
-  if (mix(wx, wy, 15) % 180 !== 11) return null;
+  if (mix(wx, wy, 15) % 640 !== 11) return null;
   const roll = mix(wx, wy, 16) % 100;
-  let item: ItemId;
-  if (ring >= 10 && roll < 8) item = 'charm';
-  else if (ring >= 6 && roll < 18) item = 'battery';
-  else if (ring >= 3 && roll < 32) item = 'ticket';
-  else if (roll < 44) item = 'tape';
-  else if (roll < 58) item = 'metal';
-  else if (roll < 72) item = ['ration', 'almond', 'moldy'][mix(wx, wy, 18) % 3] as ItemId;
-  else if (roll < 86) item = 'cloth';
-  else item = 'wood';
-  const n = item === 'ticket' || item === 'battery' || item === 'charm' ? 1 : 1 + (mix(wx, wy, 17) % 2);
+  let item: ItemId = 'cloth';
+  if (ring >= 11 && roll < 4) item = 'plates';
+  else if (ring >= 10 && roll < 7) item = 'rifle';
+  else if (ring >= 10 && roll < 10) item = 'charm';
+  else if (ring >= 9 && roll < 14) item = 'helm';
+  else if (ring >= 8 && roll < 18) item = 'shotgun';
+  else if (ring >= 8 && roll < 22) item = 'jacket';
+  else if (ring >= 6 && roll < 28) item = 'pistol';
+  else if (ring >= 6 && roll < 34) item = 'vest';
+  else if (ring >= 5 && roll < 40) item = roll % 2 === 0 ? 'pistol_ammo' : 'shell';
+  else if (ring >= 4 && roll < 46) item = 'pipe';
+  else if (ring >= 3 && roll < 52) item = 'pads';
+  else if (ring >= 2 && roll < 58) item = 'knife';
+  else if (ring >= 2 && roll < 64) item = 'cap';
+  else if (ring >= 7 && roll < 70) item = 'rifle_ammo';
+  else if (ring >= 6 && roll < 74) item = 'battery';
+  else if (ring >= 3 && roll < 80) item = 'ticket';
+  else if (roll < 86) item = 'tape';
+  else if (roll < 92) item = 'metal';
+  else if (roll < 96) item = ['ration', 'almond', 'moldy'][mix(wx, wy, 18) % 3] as ItemId;
+  else item = roll % 2 === 0 ? 'cloth' : 'wood';
+  const single = item === 'ticket' || item === 'battery' || item === 'charm' || ITEMS_SINGLE.has(item);
+  const n = single ? 1 : 1 + (mix(wx, wy, 17) % 2);
+  if (item === 'pistol_ammo' || item === 'shell' || item === 'rifle_ammo') return { item, n: 2 + (mix(wx, wy, 19) % 3) };
   return { item, n };
 }
+
+const ITEMS_SINGLE = new Set<ItemId>(['knife', 'pipe', 'pistol', 'shotgun', 'rifle', 'cap', 'vest', 'pads', 'helm', 'jacket', 'plates', 'spear']);
 
 export function generateChunk(cx: number, cy: number): Chunk {
   const tiles = new Uint8Array(CHUNK * CHUNK);
@@ -524,7 +540,7 @@ export function generateChunk(cx: number, cy: number): Chunk {
     for (let ly = 1; ly < CHUNK - 1; ly++) {
       for (let lx = 1; lx < CHUNK - 1; lx++) {
         if ((lx + ly) % 5 !== 0) continue;
-        if (mix(cx * CHUNK + lx, cy * CHUNK + ly, 8) % 3 !== 0) continue;
+        if (mix(cx * CHUNK + lx, cy * CHUNK + ly, 8) % 7 !== 0) continue;
         if (!island(tiles, pocket, lx, ly)) continue;
         tiles[ly * CHUNK + lx] = Tile.Living;
       }
@@ -532,7 +548,7 @@ export function generateChunk(cx: number, cy: number): Chunk {
   }
   for (let ly = 1; ly < CHUNK - 1; ly++) {
     for (let lx = 1; lx < CHUNK - 1; lx++) {
-      if (mix(cx * CHUNK + lx, cy * CHUNK + ly, 12) % 17 !== 0) continue;
+      if (mix(cx * CHUNK + lx, cy * CHUNK + ly, 12) % 41 !== 0) continue;
       if (!island(tiles, pocket, lx, ly)) continue;
       tiles[ly * CHUNK + lx] = Tile.Furniture;
     }
@@ -543,21 +559,15 @@ export function generateChunk(cx: number, cy: number): Chunk {
       if (tiles[i] !== Tile.Floor) continue;
       const wx = cx * CHUNK + lx;
       const wy = cy * CHUNK + ly;
-      if (mix(wx, wy, 3) % 5 === 0) tiles[i] = Tile.Damp;
-      else if (mix(wx, wy, 5) % 13 === 0) tiles[i] = Tile.Debris;
+      if (mix(wx, wy, 3) % 9 === 0) tiles[i] = Tile.Damp;
+      else if (mix(wx, wy, 5) % 31 === 0) tiles[i] = Tile.Debris;
     }
   }
   const mood = chunkMood(cx, cy);
   if (mood !== 'dark') {
-    const lamps: [number, number][] = [
-      [12, 12],
-      [12, 6],
-      [6, 12],
-      [12, 18],
-      [18, 12],
-    ];
+    const lamps: [number, number][] = [[12, 12]];
+    if (mix(cx, cy, 9) % 5 === 0) lamps.push([12, 18]);
     for (const [lx, ly] of lamps) {
-      if (mix(cx + lx, cy + ly, 9) % 3 === 0 && lx !== 12 && ly !== 12) continue;
       const i = ly * CHUNK + lx;
       const t = tiles[i];
       if (t === Tile.Floor || t === Tile.Damp || t === Tile.Debris) tiles[i] = Tile.Light;

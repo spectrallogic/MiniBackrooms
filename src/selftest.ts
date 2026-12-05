@@ -1,4 +1,5 @@
 import { fixtureBrightness, FLICKER_HZ, powerDim } from './fx';
+import { findPath, pacedSpeed, screenToWorldDir, SPRINT_SPEED, WALK_SPEED } from './iso';
 import { addItem, buyItem, canCraft, countItem, craft, emptyInv, RECIPES, sellItem, starterInv, swapSlots } from './items';
 import { MONSTERS, pickMonster, spawnMonster, stepMonster } from './monsters';
 import {
@@ -501,8 +502,8 @@ function testPlay() {
     assert(pickMonster(0, i / 80) === null, 'village spawns nothing');
   }
   let charm = false;
-  for (let y = 0; y < 80 && !charm; y++) {
-    for (let x = 0; x < 80 && !charm; x++) {
+  for (let y = 0; y < 220 && !charm; y++) {
+    for (let x = 0; x < 220 && !charm; x++) {
       const { lootFor } = requireLoot();
       const high = lootFor(x, y, 12);
       const low = lootFor(x, y, 1);
@@ -572,6 +573,20 @@ function testPlay() {
   assert(tryCraft(sim, 'tent'), 'sim craft');
   assert(countItem(sim.inv, 'tent') === 1, 'tent in bag');
   assert(currentHint(sim).length > 0, 'hint shows');
+  assert(pacedSpeed(112, 1) < WALK_SPEED, 'near monsters are slower than a walk');
+  assert(pacedSpeed(148, 10) > SPRINT_SPEED, 'far monsters can outpace a sprint');
+  const dir = screenToWorldDir(0, -1);
+  assert(dir.x < 0 && dir.y < 0, 'screen up walks northwest');
+  const right = screenToWorldDir(1, 0);
+  assert(right.x > 0 && right.y < 0, 'screen right walks northeast');
+  const path = findPath(0, 0, 4, 0, (x, y) => Math.abs(y) <= 2 && x >= 0 && x <= 4 && !(x === 2 && y === 0));
+  assert(path.length > 2 && path.some((p) => p.y !== 0), 'path goes around a wall');
+  sim.gear.hand = 'knife';
+  sim.stamina = 40;
+  const bag = new MemoryKv();
+  writeSlot(bag, simToSave(sim));
+  const geared = createSim(readSlot(bag, 0)!);
+  assert(geared.gear.hand === 'knife' && geared.stamina === 40, 'gear and stamina save');
   sim.hp = 0;
   stepSim(sim, idle, 0.05);
   assert(sim.dead, 'death');

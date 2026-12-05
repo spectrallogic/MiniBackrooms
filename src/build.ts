@@ -1,1 +1,1 @@
-export const BUILD = __MB_BUILD__;
+export const BUILD: string = typeof __MB_BUILD__ === 'string' ? __MB_BUILD__ : 'dev';

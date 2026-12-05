@@ -2,9 +2,10 @@ import { BUILD } from './build';
 import { Sound } from './audio';
 import { drawText } from './font';
 import { Link } from './link';
-import { ITEMS, RECIPES, SHOP, type ItemId } from './items';
+import { ITEMS, RECIPES, SHOP, addItem, type ItemId } from './items';
 import { MONSTERS } from './monsters';
 import { moveHz } from './netmsg';
+import { worldToScreen } from './iso';
 import { drawBigMap, drawHero, drawMinimap, drawWorld, type Ghost } from './render';
 import {
   claimId,
@@ -13,6 +14,7 @@ import {
   createSim,
   currentHint,
   damageMonster,
+  equipSelected,
   forceSpawn,
   hatOptions,
   respawn,
@@ -180,11 +182,11 @@ export class Game {
       this.flushNet();
       this.drain(sim);
       this.lerpGhosts(dt);
-      const targetX = sim.x - this.viewW / 2;
-      const targetY = sim.y - this.viewH / 2;
+      const focus = worldToScreen(sim.x, sim.y);
+      const targetX = focus.sx - this.viewW / 2;
+      const targetY = focus.sy - this.viewH / 2;
       this.camX += (targetX - this.camX) * Math.min(1, dt * 8);
       this.camY += (targetY - this.camY) * Math.min(1, dt * 8);
-      this.shake = Math.max(0, this.shake - dt * 6);
       if (!this.preview && this.screen !== 'title') {
         this.saveT += dt;
         if (this.saveT > 8) this.autosave(false);
@@ -363,7 +365,7 @@ export class Game {
   }
 
   private drawRun(ctx: CanvasRenderingContext2D, sim: Sim) {
-    const camX = this.camX + (this.settings.reduceFlashing ? 0 : Math.sin((this.last || 0) / 40) * this.shake);
+    const camX = this.camX;
     const camY = this.camY;
     drawWorld(ctx, sim, camX, camY, this.viewW, this.viewH, [...this.ghosts.values()], this.settings.reduceFlashing);
     if (this.screen === 'play' || this.screen === 'dead') this.drawHud(ctx, sim);
@@ -385,9 +387,11 @@ export class Game {
     meter(ctx, 8, 8, 70, 6, sim.hp, 100, '#d4544a');
     meter(ctx, 8, 16, 70, 6, sim.hunger, 100, '#e0a04a');
     meter(ctx, 8, 24, 70, 6, sim.sanity, 100, '#7f96d2');
+    meter(ctx, 8, 32, 70, 6, sim.stamina, 100, '#d8d4a0');
     drawText(ctx, `HP ${Math.ceil(sim.hp)}`, 82, 6, 1, '#f3e6b0', 'left', false);
     drawText(ctx, `FOOD ${Math.ceil(sim.hunger)}`, 82, 14, 1, '#f3e6b0', 'left', false);
     drawText(ctx, `MIND ${Math.ceil(sim.sanity)}`, 82, 22, 1, '#f3e6b0', 'left', false);
+    drawText(ctx, `RUN ${Math.ceil(sim.stamina)}`, 82, 30, 1, '#f3e6b0', 'left', false);
     const away = Math.floor(Math.hypot((sim.x - SPAWN.x) / TILE, (sim.y - SPAWN.y) / TILE));
     drawText(ctx, `${Math.floor(sim.score)} PTS`, this.viewW - 8, 6, 1, '#f3e6b0', 'right', false);
     drawText(ctx, `AWAY ${away}`, this.viewW - 8, 16, 1, '#d8c888', 'right', false);
@@ -401,8 +405,8 @@ export class Game {
     this.toasts.forEach((toast, i) => {
       drawText(ctx, toast.text, this.viewW / 2, 54 + i * 12, 1, '#f4e7a4', 'center');
     });
-    if (sim.lightOn) drawText(ctx, `CELL ${Math.ceil(sim.battery)}`, 8, 34, 1, '#f7f3c0', 'left', false);
-    else if (sim.glow > 0) drawText(ctx, `GLOW ${Math.ceil(sim.glow)}`, 8, 34, 1, '#c8e0a0', 'left', false);
+    if (sim.lightOn) drawText(ctx, `CELL ${Math.ceil(sim.battery)}`, 8, 44, 1, '#f7f3c0', 'left', false);
+    else if (sim.glow > 0) drawText(ctx, `GLOW ${Math.ceil(sim.glow)}`, 8, 44, 1, '#c8e0a0', 'left', false);
     const slots = 5;
     const w = 22;
     const total = slots * (w + 2);
@@ -421,8 +425,9 @@ export class Game {
       this.hits.push({ id: `hot-${i}`, x: x0 + i * (w + 2), y, w, h: w });
     }
     const mapSize = 52;
-    const mapX = this.viewW - mapSize - 8;
-    const mapY = 40;
+    const narrow = this.viewW < 280;
+    const mapX = narrow ? 8 : this.viewW - mapSize - 8;
+    const mapY = narrow ? 58 : 44;
     drawMinimap(ctx, sim, [...this.ghosts.values()], mapX, mapY, mapSize);
     this.hits.push({ id: 'minimap', x: mapX, y: mapY, w: mapSize, h: mapSize });
     if (this.showTouch && this.screen === 'play') this.drawTouch(ctx);
@@ -489,8 +494,11 @@ export class Game {
       y += 20;
       if (y > this.viewH - 70) break;
     }
+    const gear = `H ${sim.gear.head ? ITEMS[sim.gear.head].name : '-'}  B ${sim.gear.body ? ITEMS[sim.gear.body].name : '-'}  L ${sim.gear.legs ? ITEMS[sim.gear.legs].name : '-'}  W ${sim.gear.hand ? ITEMS[sim.gear.hand].name : 'FISTS'}`;
+    drawText(ctx, gear, 12, 156, 1, '#d8c888', 'left', false);
     button(ctx, this.hits, 'use', 12, this.viewH - 28, 50, 22, 'USE', false);
-    button(ctx, this.hits, 'swap', 68, this.viewH - 28, 54, 22, this.swapFrom >= 0 ? 'WITH' : 'SWAP', false);
+    button(ctx, this.hits, 'equip', 66, this.viewH - 28, 58, 22, 'EQUIP', false);
+    button(ctx, this.hits, 'swap', 128, this.viewH - 28, 54, 22, this.swapFrom >= 0 ? 'WITH' : 'SWAP', false);
     button(ctx, this.hits, 'close', this.viewW - 70, this.viewH - 28, 58, 22, 'CLOSE', false);
   }
 
@@ -713,7 +721,8 @@ export class Game {
     else if (id === 'use' && this.sim) {
       this.screen = 'play';
       this.pressed.add('interact');
-    } else if (id === 'swap' && this.sim) this.swapFrom = this.swapFrom >= 0 ? -1 : this.sim.hot;
+    } else if (id === 'equip' && this.sim) equipSelected(this.sim);
+    else if (id === 'swap' && this.sim) this.swapFrom = this.swapFrom >= 0 ? -1 : this.sim.hot;
     else if (id.startsWith('craft-') && this.sim) tryCraft(this.sim, id.slice(6));
     else if (id.startsWith('buy-') && this.sim) tryBuy(this.sim, id.slice(4) as ItemId);
     else if (id.startsWith('sell-') && this.sim) trySell(this.sim, id.slice(5) as ItemId);
@@ -807,8 +816,7 @@ export class Game {
 
   private enter(save: SaveV1) {
     this.sim = createSim(save);
-    this.camX = this.sim.x - this.viewW / 2;
-    this.camY = this.sim.y - this.viewH / 2;
+    this.snapCamera(this.sim);
     this.screen = 'play';
     this.connect();
   }
@@ -818,11 +826,23 @@ export class Game {
     const sim = createSim(save);
     this.sim = sim;
     if (kind === 'far') this.placeFar(sim);
-    if (kind === 'village' || kind === 'touch') this.parkInHeap(sim);
+    if (kind === 'village' || kind === 'touch' || kind === 'loot') this.parkInHeap(sim);
+    if (kind === 'loot') {
+      addItem(sim.inv, 'pistol', 1);
+      addItem(sim.inv, 'pistol_ammo', 6);
+      addItem(sim.inv, 'vest', 1);
+      addItem(sim.inv, 'knife', 1);
+      sim.gear.hand = 'knife';
+    }
     if (kind === 'touch') this.forceTouch = true;
-    this.screen = kind === 'map' ? 'map' : 'play';
-    this.camX = sim.x - this.viewW / 2;
-    this.camY = sim.y - this.viewH / 2;
+    this.screen = kind === 'map' ? 'map' : kind === 'loot' ? 'inv' : 'play';
+    this.snapCamera(sim);
+  }
+
+  private snapCamera(sim: Sim) {
+    const focus = worldToScreen(sim.x, sim.y);
+    this.camX = focus.sx - this.viewW / 2;
+    this.camY = focus.sy - this.viewH / 2;
   }
 
   private placeFar(sim: Sim) {
@@ -995,7 +1015,9 @@ export class Game {
         this.shopLine = Math.floor(Math.random() * MERCHANT_LINES.length);
         this.screen = 'shop';
       }
-      if (ev.t === 'hurt' && !this.settings.reduceFlashing) this.shake = 1.2;
+      if (ev.t === 'hurt') {
+        /* A steady red tint on the sprite. No luminance strobe. */
+      }
       if (ev.t === 'dead') this.screen = 'dead';
     }
   }
